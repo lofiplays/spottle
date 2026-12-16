@@ -26,11 +26,11 @@
 
   <div id="form">
     <div class="box">
-      <p style="margin-top:0"><b>Einmalig vorbereiten:</b></p>
+      <p style="margin-top:0" id="t_prep"><b>Einmalig vorbereiten:</b></p>
       <ol>
-        <li>Auf <b>developer.spotify.com/dashboard</b> eine App anlegen (Web API anhaken).</li>
-        <li>Als Redirect URI genau diese Adresse eintragen:<br><code id="redir"></code></li>
-        <li>Die <b>Client ID</b> der App hier einfügen.</li>
+        <li id="t_s1">Auf <b>developer.spotify.com/dashboard</b> eine App anlegen (Web API anhaken).</li>
+        <li><span id="t_s2">Als Redirect URI genau diese Adresse eintragen:</span><br><code id="redir"></code></li>
+        <li id="t_s3">Die <b>Client ID</b> der App hier einfügen.</li>
       </ol>
     </div>
     <label for="cid">Client ID</label>
@@ -49,6 +49,26 @@
   var q = new URLSearchParams(location.search);
   var $ = function (id) { return document.getElementById(id); };
   $('redir').textContent = redirect;
+
+  // Sprache: kommt von der Uhr (?lang=de|en), sonst vom Browser. Gemerkt für die Rückkehr von Spotify.
+  var lang = q.get('lang');
+  if (lang === 'de' || lang === 'en') localStorage.setItem('spottle_lang', lang);
+  else lang = localStorage.getItem('spottle_lang') || (/^de/i.test(navigator.language || '') ? 'de' : 'en');
+  var DE = lang === 'de';
+  function L(de, en) { return DE ? de : en; }
+  if (!DE) {
+    document.documentElement.lang = 'en';
+    document.title = 'Spottle: Log in';
+    $('status').textContent = 'Connect the watch app to your Spotify account. Spotify requires Premium for this.';
+    $('t_prep').innerHTML = '<b>One-time setup:</b>';
+    $('t_s1').innerHTML = 'Create an app at <b>developer.spotify.com/dashboard</b> (tick Web API).';
+    $('t_s2').textContent = 'Add exactly this address as Redirect URI:';
+    $('t_s3').innerHTML = 'Paste the app\'s <b>Client ID</b> here.';
+    $('cid').placeholder = '32 characters from the Spotify dashboard';
+    $('connect').textContent = 'Connect with Spotify';
+    $('logout').textContent = 'Log out and use demo';
+    $('cancel').textContent = 'Cancel';
+  }
 
   // Nur sichere Rücksprungziele: die Pebble-App selbst oder der Emulator auf diesem Rechner.
   // Sonst könnte ein präparierter Link den Refresh-Token an eine fremde Seite schicken.
@@ -75,7 +95,7 @@
 
   $('connect').onclick = function () {
     var cid = $('cid').value.trim();
-    if (!/^[0-9a-f]{32}$/i.test(cid)) { $('msg').textContent = 'Die Client ID hat 32 Zeichen (0-9, a-f).'; return; }
+    if (!/^[0-9a-f]{32}$/i.test(cid)) { $('msg').textContent = L('Die Client ID hat 32 Zeichen (0-9, a-f).', 'The Client ID has 32 characters (0-9, a-f).'); return; }
     localStorage.setItem('spottle_client_id', cid);
     var verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
     localStorage.setItem('spottle_verifier', verifier);
@@ -95,18 +115,18 @@
 
   // Rückkehr von Spotify
   if (q.get('error')) {
-    $('msg').textContent = 'Spotify hat abgelehnt: ' + q.get('error');
+    $('msg').textContent = L('Spotify hat abgelehnt: ', 'Spotify declined: ') + q.get('error');
   } else if (q.get('code')) {
     var expected = localStorage.getItem('spottle_state');
     localStorage.removeItem('spottle_state');
     if (!expected || q.get('state') !== expected) {
       localStorage.removeItem('spottle_verifier');
-      $('msg').textContent = 'Anmeldung abgebrochen: Die Antwort von Spotify passt nicht zu dieser Anmeldung. Bitte noch mal verbinden.';
+      $('msg').textContent = L('Anmeldung abgebrochen: Die Antwort von Spotify passt nicht zu dieser Anmeldung. Bitte noch mal verbinden.', 'Login stopped: the reply from Spotify does not match this login. Please connect again.');
       history.replaceState(null, '', redirect);
       return;
     }
     $('form').style.display = 'none';
-    $('status').textContent = 'Anmeldung wird abgeschlossen …';
+    $('status').textContent = L('Anmeldung wird abgeschlossen …', 'Finishing login …');
     var cid = localStorage.getItem('spottle_client_id');
     fetch('https://accounts.spotify.com/api/token', {
       method: 'POST',
@@ -118,13 +138,13 @@
     }).then(function (r) { return r.json(); }).then(function (t) {
       localStorage.removeItem('spottle_verifier');
       history.replaceState(null, '', redirect);
-      if (!t.refresh_token) throw new Error(t.error_description || t.error || 'kein Token');
-      $('status').textContent = 'Fertig! Zurück zur Uhr …';
+      if (!t.refresh_token) throw new Error(t.error_description || t.error || L('kein Token', 'no token'));
+      $('status').textContent = L('Fertig! Zurück zur Uhr …', 'Done! Back to the watch …');
       finish({ client_id: cid, refresh_token: t.refresh_token, access_token: t.access_token, expires_in: t.expires_in });
     }).catch(function (e) {
       $('form').style.display = '';
       $('status').textContent = '';
-      $('msg').textContent = 'Anmeldung fehlgeschlagen: ' + e.message;
+      $('msg').textContent = L('Anmeldung fehlgeschlagen: ', 'Login failed: ') + e.message;
     });
   }
 })();
