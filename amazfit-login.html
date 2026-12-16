@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spottle für Amazfit: Anmelden</title>
+<style>
+  body { margin: 0; font-family: -apple-system, system-ui, Roboto, sans-serif; background: #000; color: #fff; }
+  main { max-width: 480px; margin: 0 auto; padding: 24px 20px 40px; }
+  h1 { font-size: 26px; margin: 8px 0 4px; }
+  p, li { color: #ccc; line-height: 1.45; font-size: 15px; }
+  label { display: block; font-weight: 600; margin: 18px 0 6px; }
+  input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 12px; border-radius: 8px; border: 1px solid #555; background: #111; color: #fff; }
+  button { width: 100%; font-size: 17px; font-weight: 700; padding: 14px; border-radius: 10px; border: 0; margin-top: 14px; cursor: pointer; }
+  .go { background: #00AA55; color: #000; }
+  .ghost { background: #222; color: #fff; }
+  code { background: #222; padding: 2px 6px; border-radius: 4px; word-break: break-all; color: #00FF55; }
+  .box { background: #111; border: 1px solid #333; border-radius: 10px; padding: 12px 14px; margin-top: 16px; }
+  .err { color: #FF5555; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Spottle</h1>
+  <p id="status">Verbinde Spottle auf deiner Amazfit-Uhr mit deinem Spotify-Konto. Spotify verlangt dafür Premium.</p>
+
+  <div id="form">
+    <div class="box">
+      <p style="margin-top:0" id="t_prep"><b>Einmalig vorbereiten:</b></p>
+      <ol>
+        <li id="t_s1">Auf <b>developer.spotify.com/dashboard</b> eine App anlegen (Web API anhaken).</li>
+        <li><span id="t_s2">Als Redirect URI genau diese Adresse eintragen:</span><br><code id="redir"></code></li>
+        <li id="t_s3">Die <b>Client ID</b> der App hier einfügen.</li>
+      </ol>
+    </div>
+    <label for="cid">Client ID</label>
+    <input id="cid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="32 Zeichen aus dem Spotify-Dashboard">
+    <button class="go" id="connect">Mit Spotify verbinden</button>
+    <p id="msg" class="err"></p>
+  </div>
+  <div id="zkey" style="display:none">
+    <div class="box">
+      <p style="margin-top:0" id="t_key">Dein Spottle-Schlüssel:</p>
+      <code id="keytext" style="display:block;padding:10px;user-select:all"></code>
+      <button class="go" id="copy">Schlüssel kopieren</button>
+      <p id="t_key2">Jetzt in der Zepp-App: Profil → Spottle → Einstellungen, Schlüssel einfügen. Fertig!</p>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  var SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing ' +
+               'user-library-read user-library-modify playlist-read-private user-read-recently-played';
+  var redirect = location.origin + location.pathname;
+  var q = new URLSearchParams(location.search);
+  var $ = function (id) { return document.getElementById(id); };
+  $('redir').textContent = redirect;
+
+  // Sprache: kommt von der Uhr (?lang=de|en), sonst vom Browser. Gemerkt für die Rückkehr von Spotify.
+  var lang = q.get('lang');
+  if (lang === 'de' || lang === 'en') localStorage.setItem('spottle_zepp_lang', lang);
+  else lang = localStorage.getItem('spottle_zepp_lang') || (/^de/i.test(navigator.language || '') ? 'de' : 'en');
+  var DE = lang === 'de';
+  function L(de, en) { return DE ? de : en; }
+  if (!DE) {
+    document.documentElement.lang = 'en';
+    document.title = 'Spottle: Log in';
+    $('status').textContent = 'Connect Spottle on your Amazfit watch to your Spotify account. Spotify requires Premium for this.';
+    document.title = 'Spottle for Amazfit: Log in';
+    $('t_key').textContent = 'Your Spottle key:';
+    $('copy').textContent = 'Copy key';
+    $('t_key2').textContent = 'Now in the Zepp app: Profile → Spottle → Settings, paste the key. Done!';
+    $('t_prep').innerHTML = '<b>One-time setup:</b>';
+    $('t_s1').innerHTML = 'Create an app at <b>developer.spotify.com/dashboard</b> (tick Web API).';
+    $('t_s2').textContent = 'Add exactly this address as Redirect URI:';
+    $('t_s3').innerHTML = 'Paste the app\'s <b>Client ID</b> here.';
+    $('cid').placeholder = '32 characters from the Spotify dashboard';
+    $('connect').textContent = 'Connect with Spotify';
+  }
+
+  $('cid').value = q.get('client_id') || localStorage.getItem('spottle_zepp_client_id') || '';
+
+  // Kein Rücksprung in eine App möglich: Schlüssel zum Kopieren anzeigen
+  function showKey(cid, refresh) {
+    var key = 'spottle1:' + cid + ':' + refresh;
+    $('form').style.display = 'none';
+    $('status').textContent = L('Fertig! Jetzt nur noch den Schlüssel übertragen.', 'Done! Now just transfer the key.');
+    $('keytext').textContent = key;
+    $('zkey').style.display = '';
+    $('copy').onclick = function () {
+      var ok = function () { $('copy').textContent = L('Kopiert ✓', 'Copied ✓'); };
+      if (navigator.clipboard) navigator.clipboard.writeText(key).then(ok, function () {});
+    };
+  }
+  function b64url(bytes) {
+    var s = '';
+    bytes.forEach(function (b) { s += String.fromCharCode(b); });
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  $('connect').onclick = function () {
+    var cid = $('cid').value.trim();
+    if (!/^[0-9a-f]{32}$/i.test(cid)) { $('msg').textContent = L('Die Client ID hat 32 Zeichen (0-9, a-f).', 'The Client ID has 32 characters (0-9, a-f).'); return; }
+    localStorage.setItem('spottle_zepp_client_id', cid);
+    var verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+    localStorage.setItem('spottle_zepp_verifier', verifier);
+    // Zufälliger state gegen CSRF: wird bei der Rückkehr von Spotify geprüft
+    var state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+    localStorage.setItem('spottle_zepp_state', state);
+    crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)).then(function (hash) {
+      var p = new URLSearchParams({
+        client_id: cid, response_type: 'code', redirect_uri: redirect, scope: SCOPES,
+        code_challenge_method: 'S256', code_challenge: b64url(new Uint8Array(hash)), state: state
+      });
+      location.href = 'https://accounts.spotify.com/authorize?' + p.toString();
+    });
+  };
+
+  // Rückkehr von Spotify
+  if (q.get('error')) {
+    $('msg').textContent = L('Spotify hat abgelehnt: ', 'Spotify declined: ') + q.get('error');
+  } else if (q.get('code')) {
+    var expected = localStorage.getItem('spottle_zepp_state');
+    localStorage.removeItem('spottle_zepp_state');
+    if (!expected || q.get('state') !== expected) {
+      localStorage.removeItem('spottle_zepp_verifier');
+      $('msg').textContent = L('Anmeldung abgebrochen: Die Antwort von Spotify passt nicht zu dieser Anmeldung. Bitte noch mal verbinden.', 'Login stopped: the reply from Spotify does not match this login. Please connect again.');
+      history.replaceState(null, '', redirect);
+      return;
+    }
+    $('form').style.display = 'none';
+    $('status').textContent = L('Anmeldung wird abgeschlossen …', 'Finishing login …');
+    var cid = localStorage.getItem('spottle_zepp_client_id');
+    fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code', code: q.get('code'), redirect_uri: redirect,
+        client_id: cid, code_verifier: localStorage.getItem('spottle_zepp_verifier') || ''
+      })
+    }).then(function (r) { return r.json(); }).then(function (t) {
+      localStorage.removeItem('spottle_zepp_verifier');
+      history.replaceState(null, '', redirect);
+      if (!t.refresh_token) throw new Error(t.error_description || t.error || L('kein Token', 'no token'));
+      showKey(cid, t.refresh_token);
+    }).catch(function (e) {
+      $('form').style.display = '';
+      $('status').textContent = '';
+      $('msg').textContent = L('Anmeldung fehlgeschlagen: ', 'Login failed: ') + e.message;
+    });
+  }
+})();
+</script>
+</body>
+</html>
