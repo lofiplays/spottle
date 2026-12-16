@@ -64,7 +64,6 @@
   function L(de, en) { return DE ? de : en; }
   if (!DE) {
     document.documentElement.lang = 'en';
-    document.title = 'Spottle: Log in';
     $('status').textContent = 'Connect Spottle on your Amazfit watch to your Spotify account. Spotify requires Premium for this.';
     document.title = 'Spottle for Amazfit: Log in';
     $('t_key').textContent = 'Your Spottle key:';
@@ -89,7 +88,17 @@
     $('zkey').style.display = '';
     $('copy').onclick = function () {
       var ok = function () { $('copy').textContent = L('Kopiert ✓', 'Copied ✓'); };
-      if (navigator.clipboard) navigator.clipboard.writeText(key).then(ok, function () {});
+      // Fallback fuer In-App-Browser/WebViews ohne Clipboard-API (oder ohne https)
+      function fallbackCopy() {
+        var range = document.createRange();
+        range.selectNodeContents($('keytext'));
+        var sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        try { if (document.execCommand('copy')) ok(); } catch (e) {}
+      }
+      if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(key).then(ok, fallbackCopy);
+      else fallbackCopy();
     };
   }
   function b64url(bytes) {
@@ -99,6 +108,7 @@
   }
 
   $('connect').onclick = function () {
+    $('msg').textContent = '';
     var cid = $('cid').value.trim();
     if (!/^[0-9a-f]{32}$/i.test(cid)) { $('msg').textContent = L('Die Client ID hat 32 Zeichen (0-9, a-f).', 'The Client ID has 32 characters (0-9, a-f).'); return; }
     localStorage.setItem('spottle_zepp_client_id', cid);
@@ -119,6 +129,8 @@
   // Rückkehr von Spotify
   if (q.get('error')) {
     $('msg').textContent = L('Spotify hat abgelehnt: ', 'Spotify declined: ') + q.get('error');
+    localStorage.removeItem('spottle_zepp_state');
+    history.replaceState(null, '', redirect);   // Fehler nicht beim Neuladen wieder anzeigen
   } else if (q.get('code')) {
     var expected = localStorage.getItem('spottle_zepp_state');
     localStorage.removeItem('spottle_zepp_state');
