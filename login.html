@@ -40,6 +40,14 @@
     <button class="ghost" id="cancel">Abbrechen</button>
     <p id="msg" class="err"></p>
   </div>
+  <div id="zkey" style="display:none">
+    <div class="box">
+      <p style="margin-top:0" id="t_key">Dein Spottle-Schlüssel für die Zepp-App:</p>
+      <code id="keytext" style="display:block;padding:10px;user-select:all"></code>
+      <button class="go" id="copy">Schlüssel kopieren</button>
+      <p id="t_key2">Dann in der Zepp-App unter Spottle → Einstellungen einfügen.</p>
+    </div>
+  </div>
 </main>
 <script>
 (function () {
@@ -77,9 +85,32 @@
   if (retParam && SAFE_RETURN.test(retParam)) localStorage.setItem('spottle_return_to', retParam);
   else if (!q.get('code')) localStorage.removeItem('spottle_return_to');
   if (q.get('connected') !== '1') $('logout').style.display = 'none';
+  // Zepp OS (Amazfit): kein Rücksprung in eine App möglich, der Schlüssel wird zum Kopieren angezeigt
+  if (q.get('app') === 'zepp') localStorage.setItem('spottle_app', 'zepp');
+  else if (!q.get('code')) localStorage.removeItem('spottle_app');
+  var ZEPP = localStorage.getItem('spottle_app') === 'zepp';
+  if (ZEPP) { $('logout').style.display = 'none'; $('cancel').style.display = 'none'; }
+  if (!DE) {
+    $('t_key').textContent = 'Your Spottle key for the Zepp app:';
+    $('copy').textContent = 'Copy key';
+    $('t_key2').textContent = 'Then paste it in the Zepp app under Spottle → Settings.';
+  }
   $('cid').value = q.get('client_id') || localStorage.getItem('spottle_client_id') || '';
 
   function finish(obj) {
+    if (ZEPP && obj && obj.refresh_token) {
+      localStorage.removeItem('spottle_app');
+      var key = 'spottle1:' + obj.client_id + ':' + obj.refresh_token;
+      $('form').style.display = 'none';
+      $('status').textContent = L('Fertig! Jetzt nur noch den Schlüssel übertragen.', 'Done! Now just transfer the key.');
+      $('keytext').textContent = key;
+      $('zkey').style.display = '';
+      $('copy').onclick = function () {
+        var ok = function () { $('copy').textContent = L('Kopiert ✓', 'Copied ✓'); };
+        if (navigator.clipboard) navigator.clipboard.writeText(key).then(ok, function () {});
+      };
+      return;
+    }
     var data = encodeURIComponent(JSON.stringify(obj || {}));
     var ret = localStorage.getItem('spottle_return_to');
     localStorage.removeItem('spottle_return_to');
