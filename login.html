@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-AhTsgaTURxw0tRBjHWLwFJQLNLLVfcaW6gJiljiRZZQ='; style-src 'sha256-SZDmXzM55rrF7/zFmeT9NOjkT0fbY3nLbr+UgMpTmdU='; connect-src https://accounts.spotify.com; img-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Spottle: Anmelden</title>
 <style>
   body { margin: 0; font-family: -apple-system, system-ui, Roboto, sans-serif; background: #000; color: #fff; }
@@ -17,6 +18,7 @@
   code { background: #222; padding: 2px 6px; border-radius: 4px; word-break: break-all; color: #00FF55; }
   .box { background: #111; border: 1px solid #333; border-radius: 10px; padding: 12px 14px; margin-top: 16px; }
   .err { color: #FF5555; font-weight: 600; }
+  .top { margin-top: 0; }
 </style>
 </head>
 <body>
@@ -26,7 +28,7 @@
 
   <div id="form">
     <div class="box">
-      <p style="margin-top:0" id="t_prep"><b>Einmalig vorbereiten:</b></p>
+      <p class="top" id="t_prep"><b>Einmalig vorbereiten:</b></p>
       <ol>
         <li id="t_s1">Auf <b>developer.spotify.com/dashboard</b> eine App anlegen (Web API anhaken).</li>
         <li><span id="t_s2">Als Redirect URI genau diese Adresse eintragen:</span><br><code id="redir"></code></li>
@@ -44,7 +46,7 @@
 <script>
 (function () {
   var SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing ' +
-               'user-library-read user-library-modify playlist-read-private user-read-recently-played';
+               'user-library-read user-library-modify playlist-read-private user-read-recently-played user-follow-read';
   var redirect = location.origin + location.pathname;
   var q = new URLSearchParams(location.search);
   var $ = function (id) { return document.getElementById(id); };
@@ -70,9 +72,10 @@
     $('cancel').textContent = 'Cancel';
   }
 
-  // Nur sichere Rücksprungziele: die Pebble-App selbst oder der Emulator auf diesem Rechner.
-  // Sonst könnte ein präparierter Link den Refresh-Token an eine fremde Seite schicken.
-  var SAFE_RETURN = /^(pebblejs:\/\/|https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/)/;
+  // Nur genau die Rücksprungziele, die es wirklich gibt: die Pebble-App ("pebblejs://close#") und der
+  // Emulator von pebble-tool ("http://localhost:<Port>/close?", der Port wechselt bei jedem Start).
+  // Sonst könnte ein präparierter Link den Refresh-Token an eine fremde Adresse schicken.
+  var SAFE_RETURN = /^(pebblejs:\/\/close#|http:\/\/(localhost|127\.0\.0\.1):\d{1,5}\/close\?)$/;
   var retParam = q.get('return_to');
   if (retParam && SAFE_RETURN.test(retParam)) localStorage.setItem('spottle_return_to', retParam);
   else if (!q.get('code')) localStorage.removeItem('spottle_return_to');
@@ -114,7 +117,10 @@
   $('cancel').onclick = function () { finish({}); };
 
   // Rückkehr von Spotify
-  if (q.get('error')) {
+  if (q.get('error')) {   // abgelehnt oder abgebrochen: Einmal-Werte wegwerfen
+    localStorage.removeItem('spottle_verifier');
+    localStorage.removeItem('spottle_state');
+    history.replaceState(null, '', redirect);
     $('msg').textContent = L('Spotify hat abgelehnt: ', 'Spotify declined: ') + q.get('error');
   } else if (q.get('code')) {
     var expected = localStorage.getItem('spottle_state');
@@ -142,6 +148,7 @@
       $('status').textContent = L('Fertig! Zurück zur Uhr …', 'Done! Back to the watch …');
       finish({ client_id: cid, refresh_token: t.refresh_token, access_token: t.access_token, expires_in: t.expires_in });
     }).catch(function (e) {
+      localStorage.removeItem('spottle_verifier');
       $('form').style.display = '';
       $('status').textContent = '';
       $('msg').textContent = L('Anmeldung fehlgeschlagen: ', 'Login failed: ') + e.message;
